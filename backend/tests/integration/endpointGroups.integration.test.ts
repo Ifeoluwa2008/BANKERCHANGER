@@ -47,7 +47,7 @@ jest.mock('../services/redis-lua', () => ({
   incrWithExpire: jest.fn().mockResolvedValue(1),
 }));
 
-import request from 'supertest';
+import request from '../helpers/openapi-test-request';
 
 // We need to create a mini app for testing
 function createTestApp(router: Router) {
