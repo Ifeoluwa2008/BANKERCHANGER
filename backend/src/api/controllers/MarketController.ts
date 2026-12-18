@@ -405,6 +405,7 @@ export async function resolveMarket(req: Request, res: Response, next: NextFunct
     }
 
     await OracleService.submitFightResult(market.match_id, winning_outcome);
+    await MarketService.invalidateMarketListCache();
 
     const updated = await MarketService.db().findMarketById(market_id);
     res.status(200).json(updated);

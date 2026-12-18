@@ -9,7 +9,7 @@
 import { pool } from '../config/db';
 import { rpc, Address, xdr } from '@stellar/stellar-sdk';
 import { subscribeToContractEvents, fetchHistoricalEvents } from '../services/StellarService';
-import { cacheDeletePattern } from '../services/cache.service';
+import { cacheDeletePattern, invalidateTag, CACHE_TAGS } from '../services/cache.service';
 import { tryGetActivityFeed, getActivityFeedIfInitialized, type ActivityEvent } from '../websocket/realtime';
 import {
   findMissingRanges,
@@ -524,6 +524,7 @@ export async function handleMarketCreated(event: RawStellarEvent): Promise<void>
       ],
     );
 
+    await invalidateTag(CACHE_TAGS.marketLists);
     console.log(`[Indexer] Market created: ${marketData.market_id}`);
   } catch (err) {
     console.error(`[Indexer] Error handling MarketCreated event:`, err);
@@ -563,6 +564,7 @@ export async function handleBetPlaced(event: RawStellarEvent): Promise<void> {
       [p.amount, p.market_id],
     );
     await client.query('COMMIT');
+    await invalidateTag(CACHE_TAGS.marketLists);
 
     const totalPool = Number(pools?.total_pool ?? 0);
     const sidePool = Number(pools?.side_pool ?? 0);
@@ -589,6 +591,7 @@ export async function handleMarketLocked(event: RawStellarEvent): Promise<void> 
     `UPDATE markets SET status = 'locked', updated_at = NOW() WHERE market_id = $1`,
     [p.market_id],
   );
+  await invalidateTag(CACHE_TAGS.marketLists);
 }
 
 export async function handleMarketResolved(event: RawStellarEvent): Promise<void> {
@@ -652,7 +655,7 @@ export async function handleMarketResolved(event: RawStellarEvent): Promise<void
   }
 
   await cacheDeletePattern(`market:${marketId}*`);
-  await cacheDeletePattern(`markets:*`);
+  await invalidateTag(CACHE_TAGS.marketLists);
 
   if (marketId) {
     publishActivity({ type: 'resolved', marketId, winningOutcomeId: outcome ?? '' });
@@ -690,6 +693,8 @@ export async function handleMarketCancelled(event: RawStellarEvent): Promise<voi
   } finally {
     client.release();
   }
+
+  await invalidateTag(CACHE_TAGS.marketLists);
 
   if (typeof p.market_id === 'string') {
     publishActivity({ type: 'cancelled', marketId: p.market_id });

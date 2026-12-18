@@ -1,5 +1,14 @@
-import * as MarketServiceModule from '../../src/services/MarketService';
-import { setDbAdapter, getMarkets, getMarketById, getMarketOdds, getPortfolioByAddress, getBetsByMarket, simulateProjectedPayout } from '../../src/services/MarketService';
+import * as cache from '../../src/services/cache.service';
+import {
+  setDbAdapter,
+  getMarkets,
+  getMarketById,
+  getMarketOdds,
+  getPortfolioByAddress,
+  getBetsByMarket,
+  simulateProjectedPayout,
+  invalidateMarketListCache,
+} from '../../src/services/MarketService';
 import { AppError } from '../../src/utils/AppError';
 import type { Market } from '../../src/models/Market';
 import type { Bet } from '../../src/models/Bet';
@@ -10,6 +19,8 @@ jest.mock('../../src/services/cache.service', () => ({
   set: jest.fn().mockResolvedValue(undefined),
   del: jest.fn().mockResolvedValue(undefined),
   delPattern: jest.fn().mockResolvedValue(undefined),
+  invalidateTag: jest.fn().mockResolvedValue(undefined),
+  CACHE_TAGS: { marketLists: 'markets:list' },
 }));
 
 // ── Mock StellarService to avoid SDK compilation errors ──────────────────────
@@ -54,6 +65,7 @@ const MARKET_RESOLVED = makeMarket({ market_id: 'mkt-2', status: 'resolved' });
 // ── Tests ─────────────────────────────────────────────────────────────────────
 describe('MarketService', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     const dbAdapter = {
       findMarkets: jest.fn().mockResolvedValue([MARKET_OPEN, MARKET_RESOLVED]),
       findMarketById: jest.fn().mockImplementation((id: string) =>
@@ -76,6 +88,24 @@ describe('MarketService', () => {
     const result = await getMarkets();
     expect(result.total).toBe(2);
     expect(result.markets).toHaveLength(2);
+  });
+
+  it('caches market list variants for 30 seconds', async () => {
+    (cache.get as jest.Mock).mockResolvedValueOnce(null);
+
+    await getMarkets(undefined, { page: 2, limit: 10 });
+
+    expect(cache.set).toHaveBeenCalledWith(
+      'markets:list::::::date_desc:2:10',
+      expect.objectContaining({ total: 2 }),
+      30,
+    );
+  });
+
+  it('invalidates all cached market list variants through the market-list tag', async () => {
+    await invalidateMarketListCache();
+
+    expect(cache.invalidateTag).toHaveBeenCalledWith('markets:list');
   });
 
   // 2 ─────────────────────────────────────────────────────────────────────────

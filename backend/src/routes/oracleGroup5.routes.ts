@@ -15,6 +15,7 @@ import { requireAdminJwt } from '../middleware/requireAdminJwt.middleware';
 import { rateLimit } from '../middleware/rate-limit.middleware';
 import { AppError } from '../utils/AppError';
 import { pool } from '../config/db';
+import { invalidateMarketListCache } from '../services/MarketService';
 
 const router = Router();
 
@@ -124,6 +125,7 @@ router.post(
       );
 
       await client.query('COMMIT');
+      await invalidateMarketListCache();
 
       res.status(200).json({
         success: true,
@@ -185,6 +187,7 @@ router.post(
         `UPDATE markets SET status = 'disputed', updated_at = NOW() WHERE market_id = $1`,
         [market_id]
       );
+      await invalidateMarketListCache();
 
       const disputeRes = await pool.query(
         `INSERT INTO disputes (
@@ -262,6 +265,7 @@ router.post(
          WHERE market_id = $2`,
         [resolution_notes, market_id]
       );
+      await invalidateMarketListCache();
 
       res.status(200).json({
         success: true,

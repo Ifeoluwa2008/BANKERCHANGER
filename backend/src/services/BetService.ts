@@ -5,7 +5,7 @@
 
 import type { Bet } from '../models/Bet';
 import { pool } from '../config/db';
-import { cacheDelete, cacheDeletePattern } from './cache.service';
+import { cacheDelete, cacheDeletePattern, invalidateTag, CACHE_TAGS } from './cache.service';
 import { AppError } from '../utils/AppError';
 import { Address, xdr } from '@stellar/stellar-sdk';
 import { invokeContract } from './StellarService';
@@ -57,6 +57,7 @@ export async function recordBet(
 
   const client = await pool.connect();
   let bet: any;
+  let inserted = false;
 
   try {
     await client.query('BEGIN');
@@ -71,6 +72,7 @@ export async function recordBet(
 
     if (result.rows.length > 0) {
       bet = result.rows[0];
+      inserted = true;
       // Invalidate cache only on new insert
       await cacheDeletePattern(`market:${market_id}*`);
       await cacheDeletePattern('platform:stats');
@@ -89,6 +91,10 @@ export async function recordBet(
     throw err;
   } finally {
     client.release();
+  }
+
+  if (inserted) {
+    await invalidateTag(CACHE_TAGS.marketLists);
   }
 
   return {

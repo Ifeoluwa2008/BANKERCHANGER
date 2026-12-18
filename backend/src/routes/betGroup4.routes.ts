@@ -15,6 +15,7 @@ import { validateBody, validateParams, validateQuery } from '../api/middleware/v
 import { rateLimit } from '../middleware/rate-limit.middleware';
 import { AppError } from '../utils/AppError';
 import { pool } from '../config/db';
+import { invalidateTag, CACHE_TAGS } from '../services/cache.service';
 
 const router = Router();
 
@@ -127,6 +128,7 @@ router.post(
       );
 
       await client.query('COMMIT');
+      await invalidateTag(CACHE_TAGS.marketLists);
 
       res.status(201).json({
         success: true,

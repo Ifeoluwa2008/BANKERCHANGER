@@ -9,7 +9,13 @@ import { AppError } from '../../utils/AppError';
 import * as StellarService from '../../services/StellarService';
 import * as BetService from '../../services/BetService';
 import * as OracleService from '../../oracle/OracleService';
-import { db, bulkPauseMarkets, bulkCancelMarkets, updateMarketStatus } from '../../services/MarketService';
+import {
+  db,
+  bulkPauseMarkets,
+  bulkCancelMarkets,
+  updateMarketStatus,
+  invalidateMarketListCache,
+} from '../../services/MarketService';
 import { pool } from '../../config/db';
 
 const MAX_BULK = 50;
@@ -250,6 +256,7 @@ export async function resolveDispute(
      WHERE market_id = $2`,
     [final_outcome, market_id],
   );
+  await invalidateMarketListCache();
 
   const updatedMarket = await db().findMarketById(market_id);
 
