@@ -198,9 +198,11 @@ export async function pollEvents() {
   let pendingResyncLedger: number | null = null;
 
   // ── Graceful shutdown handlers ──────────────────────────────────────────
-  // Save cursor before exit to avoid re-processing events on restart
+  // Save cursor before exit to avoid re-processing events on restart.
+  // Process exit is owned by the signal handler in index.ts, which drains
+  // in-flight work first; exiting here would cut that drain short.
   const handleShutdown = async (signal: string) => {
-    log('info', `${signal} received, saving cursor and exiting gracefully`, { cursor });
+    log('info', `${signal} received, saving cursor before shutdown`, { cursor });
     pollerHealth.isRunning = false;
     try {
       await saveCursor(cursor);
@@ -211,7 +213,6 @@ export async function pollEvents() {
         cursor,
       });
     }
-    process.exit(0);
   };
 
   process.on('SIGTERM', () => handleShutdown('SIGTERM'));
