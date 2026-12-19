@@ -152,7 +152,7 @@ router.post(
 
       const userRes = await pool.query(
         `SELECT id, email, username, password_hash, mfa_enabled, session_version, role
-         FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+         FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1`,
         [normalizedEmail]
       );
 
@@ -241,7 +241,7 @@ router.post(
 
       const userId = payload.sub as string;
       const userRes = await pool.query(
-        'SELECT id, session_version, role FROM users WHERE id = $1 LIMIT 1',
+        'SELECT id, session_version, role FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
         [userId]
       );
 
@@ -292,7 +292,7 @@ router.post(
       const otpAuthUrl = `otpauth://totp/BANKERCHANGER:${userId}?secret=${secret}&issuer=BANKERCHANGER`;
 
       await pool.query(
-        'UPDATE users SET mfa_secret_pending = $1 WHERE id = $2',
+        'UPDATE users SET mfa_secret_pending = $1 WHERE id = $2 AND deleted_at IS NULL',
         [secret, userId]
       );
 
@@ -335,7 +335,7 @@ router.post(
 
       const userId = payload.sub as string;
       const userRes = await pool.query(
-        'SELECT id, email, username, session_version, role, mfa_secret, mfa_secret_pending FROM users WHERE id = $1 LIMIT 1',
+        'SELECT id, email, username, session_version, role, mfa_secret, mfa_secret_pending FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
         [userId]
       );
 
@@ -352,7 +352,7 @@ router.post(
       // If completing pending MFA enrollment, activate it
       if (user.mfa_secret_pending && !user.mfa_secret) {
         await pool.query(
-          'UPDATE users SET mfa_secret = mfa_secret_pending, mfa_secret_pending = NULL, mfa_enabled = true WHERE id = $1',
+          'UPDATE users SET mfa_secret = mfa_secret_pending, mfa_secret_pending = NULL, mfa_enabled = true WHERE id = $1 AND deleted_at IS NULL',
           [userId]
         );
       }
@@ -409,7 +409,7 @@ router.post(
       await pool.query(
         `UPDATE users
          SET password_reset_token = $1, password_reset_expires_at = $2
-         WHERE LOWER(email) = $3`,
+         WHERE LOWER(email) = $3 AND deleted_at IS NULL`,
         [tokenHash, expiresAt, email.toLowerCase()]
       );
 
@@ -442,7 +442,7 @@ router.post(
 
       const userRes = await pool.query(
         `SELECT id FROM users
-         WHERE password_reset_token = $1 AND password_reset_expires_at > NOW()
+         WHERE password_reset_token = $1 AND password_reset_expires_at > NOW() AND deleted_at IS NULL
          LIMIT 1`,
         [tokenHash]
       );
@@ -462,7 +462,7 @@ router.post(
              password_reset_expires_at = NULL,
              session_version = COALESCE(session_version, 0) + 1,
              updated_at = NOW()
-         WHERE id = $2`,
+         WHERE id = $2 AND deleted_at IS NULL`,
         [passwordHash, userId]
       );
 
