@@ -16,6 +16,7 @@ import { requireAdmin } from '../middleware/admin.middleware';
 import { rateLimit } from '../middleware/rate-limit.middleware';
 import { AppError } from '../utils/AppError';
 import { pool } from '../config/db';
+import { invalidateMarketListCache } from '../services/MarketService';
 
 const router = Router();
 
@@ -99,7 +100,7 @@ router.get(
       const limit = query.limit || 20;
       const offset = (page - 1) * limit;
 
-      const whereClauses: string[] = [];
+      const whereClauses: string[] = ['deleted_at IS NULL'];
       const values: unknown[] = [];
 
       if (query.status) {
@@ -182,7 +183,10 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const result = await pool.query('SELECT * FROM markets WHERE market_id = $1', [id]);
+      const result = await pool.query(
+        'SELECT * FROM markets WHERE market_id = $1 AND deleted_at IS NULL',
+        [id],
+      );
 
       if (result.rows.length === 0) {
         throw AppError.notFound(`Market with id '${id}' not found`);
@@ -254,6 +258,8 @@ router.post(
         ]
       );
 
+      await invalidateMarketListCache();
+
       res.status(201).json({
         success: true,
         message: 'Market created successfully',
@@ -312,6 +318,8 @@ router.patch(
         `UPDATE markets SET status = 'locked', updated_at = NOW() WHERE market_id = $1 RETURNING *`,
         [id]
       );
+
+      await invalidateMarketListCache();
 
       res.status(200).json({
         success: true,

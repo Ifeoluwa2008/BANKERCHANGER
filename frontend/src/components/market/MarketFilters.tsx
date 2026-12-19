@@ -96,14 +96,19 @@ export function MarketFilters({ onChange }: Readonly<MarketFiltersProps>): JSX.E
   const setParam = useCallback(
     (updates: Record<string, string | null>) => {
       const params = new URLSearchParams(searchParams?.toString() ?? '');
+      let changed = false;
       for (const [key, value] of Object.entries(updates)) {
-        if (value === null || value === '') {
+        const next = value === null || value === '' ? null : value;
+        if (params.get(key) === next) continue;
+        changed = true;
+        if (next === null) {
           params.delete(key);
         } else {
-          params.set(key, value);
+          params.set(key, next);
         }
       }
-      params.delete('page');
+      // Only reset pagination when a filter value actually changed
+      if (changed) params.delete('page');
       router.replace(`?${params.toString()}`);
     },
     [router, searchParams]
@@ -113,9 +118,18 @@ export function MarketFilters({ onChange }: Readonly<MarketFiltersProps>): JSX.E
     setSearchInput(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
+      // Skip no-op updates (value already matches the URL) to avoid a redundant fetch
+      if (value === (searchParams?.get('search') ?? '')) return;
       setParam({ search: value || null });
     }, 300);
   };
+
+  // Cancel any pending debounced search on unmount
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
 
   // Announce filter changes to assistive technology via aria-live region
   useEffect(() => {
