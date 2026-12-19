@@ -7,6 +7,7 @@ import {
     unfavoriteMarket,
     getMarketBets,
     getMarketOdds,
+    getOddsHistory,
     getLiveMarketOdds,
     streamMarketOdds,
     getMarketStats,
@@ -181,6 +182,24 @@ router.get('/:market_id/odds/stream', streamMarketOdds);
  *         description: Current odds
  */
 router.get('/:market_id/odds', getMarketOdds);
+
+/**
+ * @swagger
+ * /markets/{market_id}/odds-history:
+ *   get:
+ *     summary: Odds movement over time for a market, one point per bet
+ *     tags: [Markets]
+ *     parameters:
+ *       - in: path
+ *         name: market_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Chronological odds snapshots (basis points per outcome), empty when none exist
+ */
+router.get('/:market_id/odds-history', getOddsHistory);
 
 /**
  * @swagger

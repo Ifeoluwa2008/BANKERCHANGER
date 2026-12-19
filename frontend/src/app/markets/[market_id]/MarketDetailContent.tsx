@@ -135,6 +135,9 @@ export default function MarketDetailContent({ market_id }: { market_id: string }
         size="lg"
       />
 
+      {/* Odds movement over time */}
+      <OddsHistoryChart marketId={market_id} fighterA={market.fighter_a} fighterB={market.fighter_b} />
+
       {/* Main content grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Bet form — right col on desktop */}
