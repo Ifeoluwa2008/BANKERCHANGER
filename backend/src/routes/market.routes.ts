@@ -3,8 +3,11 @@ import {
     listMarkets,
     listMarketsValidation,
     getMarket,
+    favoriteMarket,
+    unfavoriteMarket,
     getMarketBets,
     getMarketOdds,
+    getOddsHistory,
     getLiveMarketOdds,
     streamMarketOdds,
     getMarketStats,
@@ -14,6 +17,7 @@ import {
     simulatePayoutValidation,
 } from '../api/controllers/MarketController';
 import { requireAdmin } from '../middleware/admin.middleware';
+import { optionalAuth, requireAuth } from '../middleware/auth.middleware';
 
 const router = Router();
 
@@ -73,7 +77,50 @@ router.get('/', listMarketsValidation, listMarkets);
  *       404:
  *         description: Market not found
  */
-router.get('/:market_id', getMarket);
+router.get('/:market_id', optionalAuth, getMarket);
+
+/**
+ * @swagger
+ * /markets/{market_id}/favorite:
+ *   post:
+ *     summary: Favorite a market for the authenticated user
+ *     tags: [Markets]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: market_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Market is favorited
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Market not found
+ *   delete:
+ *     summary: Remove a market from the authenticated user's favorites
+ *     tags: [Markets]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: market_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Market is no longer favorited
+ *       401:
+ *         description: Unauthorized
+ *       404:
+ *         description: Market not found
+ */
+router.post('/:market_id/favorite', requireAuth, favoriteMarket);
+router.delete('/:market_id/favorite', requireAuth, unfavoriteMarket);
 
 /**
  * @swagger
@@ -135,6 +182,24 @@ router.get('/:market_id/odds/stream', streamMarketOdds);
  *         description: Current odds
  */
 router.get('/:market_id/odds', getMarketOdds);
+
+/**
+ * @swagger
+ * /markets/{market_id}/odds-history:
+ *   get:
+ *     summary: Odds movement over time for a market, one point per bet
+ *     tags: [Markets]
+ *     parameters:
+ *       - in: path
+ *         name: market_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Chronological odds snapshots (basis points per outcome), empty when none exist
+ */
+router.get('/:market_id/odds-history', getOddsHistory);
 
 /**
  * @swagger

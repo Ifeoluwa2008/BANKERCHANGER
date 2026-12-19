@@ -2,6 +2,7 @@ import {
   pgTable,
   serial,
   bigserial,
+  bigint,
   text,
   numeric,
   boolean,
@@ -11,6 +12,7 @@ import {
   date,
   uniqueIndex,
   index,
+  primaryKey,
 } from 'drizzle-orm/pg-core';
 
 export const markets = pgTable(
@@ -38,6 +40,7 @@ export const markets = pgTable(
     lock_before_secs: integer('lock_before_secs').default(3600),
     created_at: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
     ledger_sequence: integer('ledger_sequence').default(0),
   },
   (table) => ({
@@ -190,6 +193,7 @@ export const users = pgTable(
   {
     id: text('id').primaryKey(),
     email: text('email').notNull().unique(),
+    stellar_address: text('stellar_address'),
     password_hash: text('password_hash').notNull(),
     email_verified: boolean('email_verified').default(false),
     two_factor_enabled: boolean('two_factor_enabled').default(false),
@@ -199,6 +203,7 @@ export const users = pgTable(
     password_version: integer('password_version').default(0),
     created_at: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
   },
   (table) => ({
     email_idx: uniqueIndex('users_email_idx').on(table.email),
@@ -213,6 +218,19 @@ export const user_notification_settings = pgTable('user_notification_settings', 
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const user_market_favorites = pgTable(
+  'user_market_favorites',
+  {
+    user_id: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    market_id: text('market_id').notNull().references(() => markets.market_id, { onDelete: 'cascade' }),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.user_id, table.market_id] }),
+    market_id_idx: index('user_market_favorites_market_id_idx').on(table.market_id),
+  }),
+);
 
 export const user_sessions = pgTable(
   'user_sessions',
@@ -468,6 +486,26 @@ export const webhook_deliveries = pgTable(
       table.next_attempt_at,
     ),
     webhook_id_idx: index('webhook_deliveries_webhook_id_idx').on(table.webhook_id),
+  }),
+);
+
+export const webhook_delivery_dead_letters = pgTable(
+  'webhook_delivery_dead_letters',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    delivery_id: bigint('delivery_id', { mode: 'number' })
+      .notNull()
+      .references(() => webhook_deliveries.id),
+    webhook_id: text('webhook_id').notNull(),
+    event_type: text('event_type').notNull(),
+    payload: jsonb('payload').notNull(),
+    attempt_count: integer('attempt_count').notNull(),
+    last_error_response_code: integer('last_error_response_code'),
+    last_error: text('last_error').notNull(),
+    failed_at: timestamp('failed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    delivery_id_idx: index('webhook_delivery_dead_letters_delivery_id_idx').on(table.delivery_id),
   }),
 );
 

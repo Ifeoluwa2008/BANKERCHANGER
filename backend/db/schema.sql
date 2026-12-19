@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS markets (
   oracle_used      TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at       TIMESTAMPTZ,
   ledger_sequence  INTEGER     NOT NULL DEFAULT 0
 );
 
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS bets (
 -- Indexes for bets table
 CREATE INDEX IF NOT EXISTS bets_market_id_idx ON bets(market_id);
 CREATE INDEX IF NOT EXISTS bets_bettor_address_idx ON bets(bettor_address);
+CREATE INDEX IF NOT EXISTS bets_bettor_placed_id_idx ON bets(bettor_address, placed_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS bets_market_id_claimed_idx ON bets(market_id, claimed);
 CREATE UNIQUE INDEX IF NOT EXISTS bets_tx_hash_idx ON bets(tx_hash);
 
@@ -208,3 +210,17 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
 );
 CREATE INDEX IF NOT EXISTS webhook_deliveries_webhook_id_idx ON webhook_deliveries (webhook_id);
 CREATE INDEX IF NOT EXISTS webhook_deliveries_status_idx ON webhook_deliveries (status);
+
+CREATE TABLE IF NOT EXISTS webhook_delivery_dead_letters (
+  id                         BIGSERIAL   PRIMARY KEY,
+  delivery_id                BIGINT      NOT NULL REFERENCES webhook_deliveries(id),
+  webhook_id                 TEXT        NOT NULL,
+  event_type                 TEXT        NOT NULL,
+  payload                    JSONB       NOT NULL,
+  attempt_count              INTEGER     NOT NULL,
+  last_error_response_code   INTEGER,
+  last_error                 TEXT        NOT NULL,
+  failed_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS webhook_delivery_dead_letters_delivery_id_idx
+  ON webhook_delivery_dead_letters (delivery_id);

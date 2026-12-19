@@ -1,7 +1,8 @@
 import { rpc, scValToNative } from '@stellar/stellar-sdk';
-import { getCursor, saveCursor } from './db';
+import { getCursor, saveCursor, getPgPool } from './db';
 import { updateLastLedger } from './health';
 import { detectLedgerAnomaly, computeResyncStartLedger } from './ledgerContinuity';
+import { startGapBackfillTask } from './gapBackfill';
 import { calculateBackoff, loadBackoffConfigFromEnv } from './backoff';
 import { broadcast } from './ws';
 import { acquireDistributedLock } from './distributedLock';
@@ -197,9 +198,11 @@ export async function pollEvents() {
   let pendingResyncLedger: number | null = null;
 
   // ── Graceful shutdown handlers ──────────────────────────────────────────
-  // Save cursor before exit to avoid re-processing events on restart
+  // Save cursor before exit to avoid re-processing events on restart.
+  // Process exit is owned by the signal handler in index.ts, which drains
+  // in-flight work first; exiting here would cut that drain short.
   const handleShutdown = async (signal: string) => {
-    log('info', `${signal} received, saving cursor and exiting gracefully`, { cursor });
+    log('info', `${signal} received, saving cursor before shutdown`, { cursor });
     pollerHealth.isRunning = false;
     try {
       await saveCursor(cursor);
@@ -210,7 +213,6 @@ export async function pollEvents() {
         cursor,
       });
     }
-    process.exit(0);
   };
 
   process.on('SIGTERM', () => handleShutdown('SIGTERM'));
@@ -476,6 +478,14 @@ export async function pollEvents() {
     });
     pollerHealth.isRunning = false;
     process.exit(1);
+  });
+
+  // Background gap detection over blockchain_events; re-fetches missing ledger ranges.
+  startGapBackfillTask({
+    pool: getPgPool(),
+    contractId,
+    fetchEventsPage: (request) => server.getEvents(request as any),
+    processEvent,
   });
 }
 
