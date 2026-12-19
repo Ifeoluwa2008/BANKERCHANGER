@@ -67,28 +67,28 @@ export interface DbAdapter {
 }
 
 function buildMarketWhere(filters?: MarketFilters): { sql: string; values: unknown[] } {
-  const whereClauses: string[] = [];
+  const whereClauses: string[] = ['m.deleted_at IS NULL'];
   const values: unknown[] = [];
 
   if (filters?.status) {
     values.push(filters.status);
-    whereClauses.push(`status = $${values.length}`);
+    whereClauses.push(`m.status = $${values.length}`);
   }
   if (filters?.weight_class) {
     values.push(filters.weight_class);
-    whereClauses.push(`weight_class = $${values.length}`);
+    whereClauses.push(`m.weight_class = $${values.length}`);
   }
   if (filters?.fighter) {
     values.push(`%${filters.fighter}%`);
-    whereClauses.push(`(fighter_a ILIKE $${values.length} OR fighter_b ILIKE $${values.length})`);
+    whereClauses.push(`(m.fighter_a ILIKE $${values.length} OR m.fighter_b ILIKE $${values.length})`);
   }
   if (filters?.dateFrom) {
     values.push(filters.dateFrom);
-    whereClauses.push(`scheduled_at >= $${values.length}`);
+    whereClauses.push(`m.scheduled_at >= $${values.length}`);
   }
   if (filters?.dateTo) {
     values.push(filters.dateTo);
-    whereClauses.push(`scheduled_at <= $${values.length}`);
+    whereClauses.push(`m.scheduled_at <= $${values.length}`);
   }
 
   return {
@@ -98,9 +98,9 @@ function buildMarketWhere(filters?: MarketFilters): { sql: string; values: unkno
 }
 
 function marketOrderBy(filters?: MarketFilters): string {
-  if (filters?.sort === 'date_desc') return 'ORDER BY scheduled_at DESC';
-  if (filters?.sort === 'pool_desc') return 'ORDER BY total_pool DESC';
-  return 'ORDER BY scheduled_at ASC';
+  if (filters?.sort === 'date_desc') return 'ORDER BY m.scheduled_at DESC';
+  if (filters?.sort === 'pool_desc') return 'ORDER BY m.total_pool DESC';
+  return 'ORDER BY m.scheduled_at ASC';
 }
 
 type MarketDbRow = Omit<Market, 'scheduled_at' | 'created_at' | 'updated_at' | 'resolved_at'> & {
@@ -140,7 +140,7 @@ async function queryMarketsPage(
        ${whereSql} ${marketOrderBy(filters)} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, pagination.limit, offset],
     ),
-    marketQuery(`SELECT COUNT(*) AS total FROM markets ${whereSql}`, values),
+    marketQuery(`SELECT COUNT(*) AS total FROM markets m ${whereSql}`, values),
   ]);
   const total = Number(countResult.rows[0]?.total ?? 0);
 
@@ -181,7 +181,7 @@ export const defaultDbAdapter: DbAdapter = {
          FROM bets
          GROUP BY market_id
        ) b ON m.market_id = b.market_id
-       WHERE m.market_id = $1`,
+       WHERE m.market_id = $1 AND m.deleted_at IS NULL`,
       [market_id],
     );
     if (rows.length === 0) return null;
@@ -280,6 +280,8 @@ export interface MarketListResult {
   hasNextPage: boolean;
 }
 
+const MARKET_LIST_CACHE_TTL_SECONDS = 30;
+
 export interface MarketOdds {
   odds_a: number;   // Implied probability in basis points
   odds_b: number;
@@ -368,11 +370,7 @@ export async function getMarkets(
   const sortKey = filters?.sort ?? 'date_asc';
   const page = pagination?.page ?? 1;
   const limit = pagination?.limit ?? 50;
-  const baseCacheKey = `markets:${statusKey}:${weightKey}:${page}:${limit}`;
-  const hasExtendedFilters = Boolean(fighterKey || dateFromKey || dateToKey || sortKey !== 'date_asc');
-  const cacheKey = hasExtendedFilters
-    ? `${baseCacheKey}:${fighterKey}:${dateFromKey}:${dateToKey}:${sortKey}`
-    : baseCacheKey;
+  const cacheKey = `${cache.CACHE_TAGS.marketLists}:${statusKey}:${weightKey}:${fighterKey}:${dateFromKey}:${dateToKey}:${sortKey}:${page}:${limit}`;
   const cached = await cache.get<MarketListResult>(cacheKey);
   if (cached) return cached;
 
@@ -419,8 +417,12 @@ export async function getMarkets(
     }
   }
 
-  await cache.set(cacheKey, result, 30);
+  await cache.set(cacheKey, result, MARKET_LIST_CACHE_TTL_SECONDS);
   return result;
+}
+
+export async function invalidateMarketListCache(): Promise<void> {
+  await cache.invalidateTag(cache.CACHE_TAGS.marketLists);
 }
 
 /**
@@ -455,8 +457,8 @@ export async function getRecentMarkets(): Promise<RecentMarketSummary[]> {
  */
 export async function invalidateMarketCache(market_id: string): Promise<void> {
   await cache.del(`market:${market_id}`);
-  await cache.delPattern(`markets:*`);
-  await cache.del(`market:${market_id}:stats:v2`);
+  await invalidateMarketListCache();
+  await cache.del(`market:${market_id}:stats`);
 }
 
 /**
@@ -485,6 +487,51 @@ export async function getMarketById(market_id: string): Promise<MarketWithOdds> 
 
   await cache.set(cacheKey, result, 10);
   return result;
+}
+
+export async function isMarketFavorited(user_id: string, market_id: string): Promise<boolean> {
+  const { rows } = await marketQuery(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM user_market_favorites
+       WHERE user_id = $1 AND market_id = $2
+     ) AS is_favorited`,
+    [user_id, market_id],
+  );
+  return rows[0].is_favorited;
+}
+
+export async function favoriteMarket(user_id: string, market_id: string): Promise<void> {
+  const { rows } = await marketQuery(
+    `INSERT INTO user_market_favorites (user_id, market_id)
+     SELECT $1, m.market_id
+     FROM markets m
+     WHERE m.market_id = $2
+     ON CONFLICT (user_id, market_id) DO NOTHING
+     RETURNING market_id`,
+    [user_id, market_id],
+  );
+  if (rows.length > 0) return;
+
+  const marketExists = await marketQuery('SELECT 1 FROM markets WHERE market_id = $1', [market_id]);
+  if (marketExists.rows.length === 0) {
+    throw AppError.notFound(`Market not found: ${market_id}`);
+  }
+}
+
+export async function unfavoriteMarket(user_id: string, market_id: string): Promise<void> {
+  const { rows } = await marketQuery(
+    `DELETE FROM user_market_favorites
+     WHERE user_id = $1 AND market_id = $2
+     RETURNING market_id`,
+    [user_id, market_id],
+  );
+  if (rows.length > 0) return;
+
+  const marketExists = await marketQuery('SELECT 1 FROM markets WHERE market_id = $1', [market_id]);
+  if (marketExists.rows.length === 0) {
+    throw AppError.notFound(`Market not found: ${market_id}`);
+  }
 }
 
 /**

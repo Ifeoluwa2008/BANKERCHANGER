@@ -1,4 +1,4 @@
-import request from 'supertest';
+import request from '../helpers/openapi-test-request';
 import express from 'express';
 import betGroup4Router from '../../src/routes/betGroup4.routes';
 import { errorMiddleware } from '../../src/middleware/error.middleware';
@@ -23,6 +23,8 @@ jest.mock('../../src/config/db', () => ({
 
 // Mock Redis
 jest.mock('../../src/services/cache.service', () => ({
+  invalidateTag: jest.fn().mockResolvedValue(undefined),
+  CACHE_TAGS: { marketLists: 'markets:list' },
   redis: {
     ttl: jest.fn().mockResolvedValue(60),
     ping: jest.fn().mockResolvedValue('PONG'),
@@ -65,7 +67,14 @@ describe('API Module Group 4: Betting Operations & Slippage Guard Endpoints', ()
       mockClient.query
         .mockResolvedValueOnce({}) // BEGIN
         .mockResolvedValueOnce({
-          rows: [{ market_id: 'mkt_1', status: 'open', total_pool: '10000000', pool_a: '5000000' }],
+          rows: [{
+            market_id: 'mkt_1',
+            status: 'open',
+            scheduled_at: new Date(Date.now() + 86_400_000),
+            lock_before_secs: 3600,
+            total_pool: '10000000',
+            pool_a: '5000000',
+          }],
         })
         .mockResolvedValueOnce({
           rows: [{ id: 1, market_id: 'mkt_1', amount: '10000000', side: 'fighter_a' }],
@@ -108,6 +117,8 @@ describe('API Module Group 4: Betting Operations & Slippage Guard Endpoints', ()
               rows: [{
                 market_id: 'mkt_1',
                 status: 'open',
+                scheduled_at: new Date(Date.now() + 86_400_000),
+                lock_before_secs: 3600,
                 total_pool: totalPool.toString(),
                 pool_a: poolA.toString(),
               }],
@@ -170,7 +181,15 @@ describe('API Module Group 4: Betting Operations & Slippage Guard Endpoints', ()
         .mockRejectedValueOnce(Object.assign(new Error('serialization failure'), { code: '40001' }))
         .mockResolvedValueOnce({})
         .mockResolvedValueOnce({})
-        .mockResolvedValueOnce({ rows: [{ status: 'open', total_pool: '0', pool_a: '0' }] })
+        .mockResolvedValueOnce({
+          rows: [{
+            status: 'open',
+            scheduled_at: new Date(Date.now() + 86_400_000),
+            lock_before_secs: 3600,
+            total_pool: '0',
+            pool_a: '0',
+          }],
+        })
         .mockResolvedValueOnce({ rows: [{ id: 42 }] })
         .mockResolvedValueOnce({})
         .mockResolvedValueOnce({});
@@ -189,6 +208,33 @@ describe('API Module Group 4: Betting Operations & Slippage Guard Endpoints', ()
         'COMMIT',
       ]);
       expect(mockClient.release).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects betting after the lock threshold using the database lock duration', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [{
+            market_id: 'mkt_1',
+            status: 'open',
+            scheduled_at: new Date(Date.now() + 30 * 60_000),
+            lock_before_secs: 3600,
+            total_pool: '0',
+            pool_a: '0',
+          }],
+        })
+        .mockResolvedValueOnce({}); // ROLLBACK
+
+      const res = await request(app)
+        .post('/api/v2/bets/place')
+        .send(validBetPayload);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.message).toBe('Betting is closed for this market');
+      expect(mockClient.query).not.toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO bets'),
+        expect.anything(),
+      );
     });
 
     it('rejects invalid Stellar address with 422', async () => {
