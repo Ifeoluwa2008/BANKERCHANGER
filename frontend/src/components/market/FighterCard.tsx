@@ -61,7 +61,7 @@ export function FighterCard({
 
       {/* Odds */}
       <div className="text-center">
-        <p className="text-2xl font-bold text-amber-400">{oddsPercent}%</p>
+        <p className="text-2xl font-bold text-amber-400">{oddsPercent}</p>
         <p className="text-xs text-gray-500 mt-0.5">implied odds</p>
       </div>
 
