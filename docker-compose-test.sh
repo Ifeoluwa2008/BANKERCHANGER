@@ -121,6 +121,42 @@ else
 fi
 echo
 
+# Test 11: Verify docker-compose.test.yml defines a migrate service
+echo -e "${YELLOW}[Test 11]${NC} Verifying migrate service in docker-compose.test.yml..."
+if [ ! -f docker-compose.test.yml ]; then
+  echo -e "${RED}✗${NC} docker-compose.test.yml not found"
+  exit 1
+fi
+if grep -q "^  migrate:" docker-compose.test.yml; then
+  echo -e "${GREEN}✓${NC} Service 'migrate' defined in docker-compose.test.yml"
+else
+  echo -e "${RED}✗${NC} Service 'migrate' not found in docker-compose.test.yml"
+  exit 1
+fi
+echo
+
+# Test 12: Verify backend depends on migrate completing successfully
+echo -e "${YELLOW}[Test 12]${NC} Verifying backend depends on migrate completion..."
+if grep -A 20 "^  backend:" docker-compose.test.yml | grep -q "migrate:" && \
+   grep -A 20 "^  backend:" docker-compose.test.yml | grep -q "service_completed_successfully"; then
+  echo -e "${GREEN}✓${NC} Backend waits for migrate to complete successfully"
+else
+  echo -e "${RED}✗${NC} Backend does not depend on migrate with service_completed_successfully"
+  exit 1
+fi
+echo
+
+# Test 13: Verify backend command no longer runs migrations inline
+echo -e "${YELLOW}[Test 13]${NC} Verifying backend command does not run migrations inline..."
+BACKEND_CMD=$(grep -A 20 "^  backend:" docker-compose.test.yml | grep -E "^[[:space:]]+command:" || true)
+if echo "$BACKEND_CMD" | grep -qiE "migrat|prisma db push|alembic upgrade|knex migrate"; then
+  echo -e "${RED}✗${NC} Backend command still runs migrations inline"
+  exit 1
+else
+  echo -e "${GREEN}✓${NC} Backend command does not run migrations inline"
+fi
+echo
+
 echo -e "${GREEN}=== All tests passed! ===${NC}"
 echo
 echo "Next steps:"
