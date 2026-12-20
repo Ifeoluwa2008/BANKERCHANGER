@@ -191,6 +191,8 @@ if (require.main === module) {
     }
     startAutoResolutionCron();
     startAutoLockCron();
+    // Cleanup cron also schedules the monthly archival of settled bets
+    // older than 12 months from `bets` into `bets_archive`.
     startCleanupCron();
     startWebhookDeliveryCron();
   });
