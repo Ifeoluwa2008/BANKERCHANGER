@@ -51,15 +51,13 @@ services:
       timeout: 3s
       retries: 5
 
-  backend:
+  migrate:
     build:
       context: ./backend
     depends_on:
       postgres_test:
         condition: service_healthy
       redis_test:
-        condition: service_healthy
-      mock_soroban_rpc:
         condition: service_healthy
     environment:
       NODE_ENV: test
@@ -74,10 +72,46 @@ services:
       - test-network
     entrypoint: ['/bin/sh', '-c']
     command:
+      - npm run migrate
+    restart: 'no'
+
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      postgres_test:
+        condition: service_healthy
+      redis_test:
+        condition: service_healthy
+      mock_soroban_rpc:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://bankerchanger:bankerchanger@postgres_test:5432/bankerchanger_test
+      REDIS_URL: redis://redis_test:6379
+      STELLAR_RPC_URL: http://mock_soroban_rpc:8000
+      ORACLE_PRIVATE_KEY: SAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      ADMIN_JWT_SECRET: integration-test-admin-secret
+      FACTORY_CONTRACT_ADDRESS: test-factory-contract
+      JWT_SECRET: integration-test-jwt-secret-with-at-least-32-bytes
+    networks:
+      - test-network
+    entrypoint: ['/bin/sh', '-c']
+    command:
       - >
-        npm run migrate &&
         node scripts/e2e-cleanup.js &&
         npm run test:integration
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "const net=require('net');const s=net.connect(5432,'postgres_test',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
 networks:
   test-network:
