@@ -75,6 +75,32 @@ export const bets = pgTable(
   }),
 );
 
+export const bets_archive = pgTable(
+  'bets_archive',
+  {
+    id: serial('id').primaryKey(),
+    market_id: text('market_id').notNull(),
+    bettor_address: text('bettor_address').notNull(),
+    side: text('side').notNull(),
+    amount: numeric('amount').notNull(),
+    amount_xlm: numeric('amount_xlm').default('0'),
+    odds_snapshot: jsonb('odds_snapshot'),
+    placed_at: timestamp('placed_at', { withTimezone: true }).defaultNow(),
+    claimed: boolean('claimed').default(false),
+    claimed_at: timestamp('claimed_at', { withTimezone: true }),
+    payout: numeric('payout'),
+    tx_hash: text('tx_hash').notNull().unique(),
+    ledger_sequence: integer('ledger_sequence').default(0),
+    archived_at: timestamp('archived_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    market_id_idx: index('bets_archive_market_id_idx').on(table.market_id),
+    archived_at_idx: index('bets_archive_archived_at_idx').on(table.archived_at),
+    placed_at_idx: index('bets_archive_placed_at_idx').on(table.placed_at),
+    tx_hash_idx: uniqueIndex('bets_archive_tx_hash_idx').on(table.tx_hash),
+  }),
+);
+
 export const blockchain_events = pgTable(
   'blockchain_events',
   {
@@ -532,6 +558,8 @@ export type Market = typeof markets.$inferSelect;
 export type NewMarket = typeof markets.$inferInsert;
 export type Bet = typeof bets.$inferSelect;
 export type NewBet = typeof bets.$inferInsert;
+export type BetArchive = typeof bets_archive.$inferSelect;
+export type NewBetArchive = typeof bets_archive.$inferInsert;
 export type BlockchainEvent = typeof blockchain_events.$inferSelect;
 export type OracleReport = typeof oracle_reports.$inferSelect;
 export type NotificationJob = typeof notification_jobs.$inferSelect;

@@ -17,6 +17,7 @@ This document describes the high-level system architecture, data flows, and key 
 - [Oracle Resolution Flow](#oracle-resolution-flow)
 - [Bet Placement Flow](#bet-placement-flow)
 - [Claim Payout Flow](#claim-payout-flow)
+- [Sequence Diagrams](#sequence-diagrams)
 - [External Dependencies](#external-dependencies)
 
 ## System Overview
@@ -541,6 +542,109 @@ sequenceDiagram
 
     API->>DB: Update bet status = claimed
     API-->>U: Confirmation via WebSocket
+```
+
+## Sequence Diagrams
+
+The two diagrams below trace the most critical flows end to end, including every system actor involved.
+
+### `place_bet` Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    participant U as User (Frontend)
+    participant W as Wallet (Freighter)
+    participant API as Backend API<br/>(BetController / BetService)
+    participant DB as PostgreSQL
+    participant MC as Market Contract (Soroban)
+    participant IX as Indexer
+    participant WS as WebSocket Server
+
+    U->>API: GET /api/markets/:id
+    API->>DB: SELECT market (status, pools, odds)
+    DB-->>API: Market row
+    API-->>U: Market details + odds (status: open)
+
+    U->>U: Select side (fighter_a / fighter_b / draw) and amount
+    U->>W: Request signature for place_bet tx
+    W-->>U: Signed transaction
+
+    U->>MC: place_bet(market_id, side, amount)
+    MC->>MC: Validate market open, transfer XLM into pool
+    MC->>MC: Emit bet_placed event
+    MC-->>U: Transaction confirmed
+
+    IX->>MC: Poll getEvents() (Soroban RPC)
+    MC-->>IX: bet_placed event payload
+    IX->>IX: EventProcessor decodes scVal
+    IX->>DB: Upsert bet record + update pool totals
+    IX->>DB: Update indexer_checkpoints cursor
+
+    API->>DB: Read updated market + pools
+    DB-->>API: Fresh odds
+    API->>WS: Broadcast odds update
+    WS-->>U: Push updated odds via WebSocket
+```
+
+### `resolve_market` Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    participant OR as Oracle Provider
+    participant API as Oracle API<br/>(OracleController)
+    participant OS as OracleService
+    participant MS as MarketService
+    participant DB as PostgreSQL
+    participant MC as Market Contract (Soroban)
+    participant IX as Indexer
+    participant NS as Notification / Email Service
+    participant WS as WebSocket Server
+
+    Note over OR: Boxing match concludes
+
+    OR->>API: POST /api/oracle/report (market_id, outcome, signature)
+    API->>OS: submitReport(report)
+    OS->>OS: Verify oracle is whitelisted
+    OS->>OS: Verify Ed25519 signature against oracle public key
+    OS->>DB: INSERT oracle_report
+    OS->>DB: SELECT reports WHERE market_id = M
+    DB-->>OS: Reports so far
+    OS->>OS: Check 2-of-3 consensus on outcome
+
+    alt Consensus not yet reached
+        OS-->>API: { consensusReached: false }
+        API-->>OR: 200 OK { consensusReached: false }
+    else Consensus reached
+        OS->>MS: resolveMarket(market_id, outcome)
+        MS->>MC: invoke resolve(market_id, outcome)
+        MC->>MC: Validate authorized caller (factory)
+        MC->>MC: Store outcome, enter ResolutionPending
+        MC->>MC: Emit market_resolution_pending
+        MC-->>MS: Transaction confirmed
+
+        MS->>DB: UPDATE market SET status='resolution_pending', outcome=...
+        MS->>WS: Broadcast resolution pending
+        WS-->>OR: Push status update
+
+        Note over MC: Dispute cooldown elapses (ledgers + seconds)
+        MS->>MC: finalize_resolution(market_id)
+        MC->>MC: Transition to Resolved, unlock claims
+        MC->>MC: Emit market_resolved
+        MC-->>MS: Transaction confirmed
+
+        MS->>DB: UPDATE market SET status='resolved'
+        MS->>WS: Broadcast market resolved
+        MS->>NS: Queue resolution notifications (email / push)
+        NS-->>OR: Notify oracles and bettors
+
+        IX->>MC: Poll getEvents()
+        MC-->>IX: market_resolved event
+        IX->>DB: Upsert blockchain_events + update checkpoint
+        IX->>DB: Update bet statuses for settlement
+
+        OS-->>API: { consensusReached: true, txHash }
+        API-->>OR: 200 OK { consensusReached: true }
+    end
 ```
 
 ## External Dependencies

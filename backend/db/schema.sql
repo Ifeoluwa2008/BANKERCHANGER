@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS bets (
   claimed_at       TIMESTAMPTZ,
   payout           NUMERIC,
   tx_hash          TEXT        NOT NULL UNIQUE,
-  ledger_sequence  INTEGER     NOT NULL DEFAULT 0
+  ledger_sequence  INTEGER     NOT NULL DEFAULT 0,
+  settled_at       TIMESTAMPTZ
 );
 
 -- Indexes for bets table
@@ -47,6 +48,31 @@ CREATE INDEX IF NOT EXISTS bets_bettor_address_idx ON bets(bettor_address);
 CREATE INDEX IF NOT EXISTS bets_bettor_placed_id_idx ON bets(bettor_address, placed_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS bets_market_id_claimed_idx ON bets(market_id, claimed);
 CREATE UNIQUE INDEX IF NOT EXISTS bets_tx_hash_idx ON bets(tx_hash);
+CREATE INDEX IF NOT EXISTS bets_settled_at_idx ON bets(settled_at);
+
+-- Archive of settled bets older than the retention window (see archive-bets cron job)
+CREATE TABLE IF NOT EXISTS bets_archive (
+  id               INTEGER     PRIMARY KEY,
+  market_id        TEXT        NOT NULL,
+  bettor_address   TEXT        NOT NULL,
+  side             TEXT        NOT NULL,
+  amount           NUMERIC     NOT NULL,
+  amount_xlm       NUMERIC     NOT NULL DEFAULT 0,
+  odds_snapshot    JSONB,
+  placed_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  claimed          BOOLEAN     NOT NULL DEFAULT FALSE,
+  claimed_at       TIMESTAMPTZ,
+  payout           NUMERIC,
+  tx_hash          TEXT        NOT NULL UNIQUE,
+  ledger_sequence  INTEGER     NOT NULL DEFAULT 0,
+  settled_at       TIMESTAMPTZ,
+  archived_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS bets_archive_settled_at_idx ON bets_archive(settled_at);
+CREATE INDEX IF NOT EXISTS bets_archive_placed_at_idx ON bets_archive(placed_at);
+CREATE INDEX IF NOT EXISTS bets_archive_market_id_idx ON bets_archive(market_id);
+CREATE INDEX IF NOT EXISTS bets_archive_bettor_address_idx ON bets_archive(bettor_address);
 
 CREATE TABLE IF NOT EXISTS blockchain_events (
   id                SERIAL PRIMARY KEY,
