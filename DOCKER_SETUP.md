@@ -303,149 +303,91 @@ docker-compose up -d --build backend
 
 ## Troubleshooting
 
-### Backend fails to start
-
-1. **Check dependencies are healthy:**
-   ```bash
-   docker-compose ps
-   # Verify postgres and redis show "healthy"
-   ```
-
-2. **Check backend logs:**
-   ```bash
-   docker-compose logs backend
-   ```
-
-3. **Verify database connectivity:**
-   ```bash
-   docker-compose exec backend node -e "
-     const { Pool } = require('pg');
-     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-     pool.query('SELECT 1')
-       .then(() => console.log('DB connected'))
-       .catch(e => console.error('DB error:', e))
-   "
-   ```
-
-### Services take too long to start
-
-Health check timeouts can be extended in `docker-compose.yml`:
-
-```yaml
-healthcheck:
-  start_period: 60s  # Increase from 30s
-  retries: 10        # Increase from 5
-```
-
 ### Port conflicts
 
-If ports are in use, modify `docker-compose.yml`:
+**Symptom:** `docker-compose up` fails with `Bind for 0.0.0.0:3000 failed: port is already allocated` (or 3001, 3002, 5432, 6379).
 
-```yaml
-backend:
-  ports:
-    - '3001:3001'  # Change left side: 'HOST:CONTAINER'
-```
+**Cause:** Another process (often a locally running Postgres, Redis, or dev server) is already bound to the port.
 
-### Database migrations
+**Fix:**
 
 ```bash
-# Run migrations in running container
+# Find the process using the port (Linux/macOS)
+lsof -i :3000
+# or
+sudo netstat -tulpn | grep 3000
+
+# Stop the conflicting process, or change the host port mapping in docker-compose.yml
+# e.g. "3000:3000" -> "3100:3000"
+```
+
+### Missing `.env` files
+
+**Symptom:** `docker-compose up` fails with `env file .../.env not found`, or the backend crashes with missing `DATABASE_URL` / `REDIS_URL`.
+
+**Cause:** `docker-compose.yml` references `backend/.env`, `frontend/.env`, and `indexer/.env` via `env_file`, but one or more files were not created.
+
+**Fix:**
+
+```bash
+# Create the missing files from the provided examples
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+cp indexer/.env.example indexer/.env
+```
+
+Ensure `DATABASE_URL` and `REDIS_URL` use the Docker service hostnames (`postgres`, `redis`), not `localhost`.
+
+### Migration failures
+
+**Symptom:** Backend logs show migration errors such as `relation "..." does not exist` or `migration failed` on startup.
+
+**Cause:** Migrations ran before PostgreSQL was ready, or the database volume is in an inconsistent state.
+
+**Fix:**
+
+```bash
+# Confirm Postgres is healthy first
+docker-compose ps
+
+# Re-run migrations manually
 docker-compose exec backend npm run migrate
 
-# Check migration status
-docker-compose exec backend npm run migrate:check
-```
-
-### Reset everything
-
-```bash
-# Remove all containers, networks, and volumes
+# If the schema is corrupted, reset the database volume (destructive)
 docker-compose down -v
-
-# Rebuild everything
-docker-compose build --no-cache
-
-# Start fresh
-docker-compose up
+docker-compose up -d
 ```
 
-## Performance Optimization
+### Freighter not connecting to localhost
 
-### Build Caching
+**Symptom:** The Freighter wallet extension does not detect or connect to the app running at `http://localhost:3000`.
+
+**Cause:** Freighter only injects into pages served over `http://localhost` or HTTPS, and the frontend must be reachable on the expected origin. Using `127.0.0.1` or a non-localhost host can prevent the extension from injecting.
+
+**Fix:**
+
+- Open the app at `http://localhost:3000` (not `127.0.0.1`).
+- Ensure the Freighter extension is installed and unlocked in the same browser.
+- Confirm the frontend container is healthy: `docker-compose ps` and `docker-compose logs frontend`.
+- Set the correct Stellar network (e.g. `TESTNET`) in `frontend/.env` and restart the frontend.
+
+### Redis `NOAUTH` errors
+
+**Symptom:** Backend logs show `NOAUTH Authentication required` when connecting to Redis.
+
+**Cause:** Redis is running with a password (`requirepass`), but `REDIS_URL` does not include credentials, or vice versa.
+
+**Fix:**
 
 ```bash
-# Use --no-cache to skip caching
-docker-compose build --no-cache
+# Include the password in REDIS_URL when Redis requires auth
+# REDIS_URL=redis://:yourpassword@redis:6379
 
-# Or rebuild specific layer
-docker-compose build --no-cache backend
+# Or, if no password is configured, ensure Redis is started without requirepass
 ```
 
-### Volume Performance
-
-On macOS/Windows, consider using named volumes for better performance:
-
-```yaml
-volumes:
-  - backend_node_modules:/app/node_modules  # Already cached
-```
-
-### CPU/Memory Limits
-
-Optionally set resource limits in `docker-compose.yml`:
-
-```yaml
-backend:
-  deploy:
-    resources:
-      limits:
-        cpus: '1'
-        memory: 1G
-      reservations:
-        cpus: '0.5'
-        memory: 512M
-```
-
-## Production Deployment
-
-For production, consider:
-
-1. **Use specific image tags** instead of `latest`
-2. **Enable resource limits** to prevent runaway processes
-3. **Configure persistent volumes** in a managed storage system
-4. **Set up automated backups** for PostgreSQL
-5. **Use environment-specific `.env` files**
-6. **Enable Docker Compose profiles** for conditional services
-
-Example production start:
+Verify the value in `backend/.env` matches the Redis configuration, then restart the backend:
 
 ```bash
-docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+docker-compose up -d backend
 ```
-
-## Verification Test
-
-Run the included verification script to ensure everything is configured correctly:
-
-```bash
-bash docker-compose-test.sh
-```
-
-This validates:
-- ✓ docker-compose.yml is valid
-- ✓ All required services defined
-- ✓ Health checks configured
-- ✓ Dependencies properly set
-- ✓ Environment variables configured
-- ✓ .env files exist
-- ✓ TypeScript build configured
-- ✓ Volumes defined
-
-## References
-
-- [Docker Compose Documentation](https://docs.docker.com/compose/)
-- [Docker Healthchecks](https://docs.docker.com/engine/reference/builder/#healthcheck)
-- [PostgreSQL Docker Image](https://hub.docker.com/_/postgres)
-- [Redis Docker Image](https://hub.docker.com/_/redis)
-- [Node.js Docker Image](https://hub.docker.com/_/node)
